@@ -4,6 +4,15 @@ This is the Developer Changelog for Matomo platform developers. All changes in o
 
 The Product Changelog at **[matomo.org/changelog](https://matomo.org/changelog)** lets you see more details about any Matomo release, such as the list of new guides and FAQs, security fixes, and links to all closed issues.
 
+## Matomo 6.1.0
+
+### HTTP API
+* `prettyDate` of `API.getProcessedReport` now names the period the report's rows were archived for:
+  * For a relative date such as `today`, `yesterday`, `lastN` or `previousN` with the period `day`, `week`, `month` or `year` on a single site whose day differs from UTC's, it names the site's days instead of UTC's, and so do the date line and file name of the scheduled reports generated from it.
+  * A relative `range` is still resolved as before, not on the site's days, and is labelled on the days its rows are archived for.
+  * A module that selects its own set of sites, such as `MultiSites.getAll`, is labelled on the days its rows cover, which are UTC's days when it covers more than one site.
+  * A scheduled report that holds `MultiSites` reports next to site reports takes its date line and file name from the site reports.
+
 ## Matomo 6.0.0
 
 ### Breaking Changes
