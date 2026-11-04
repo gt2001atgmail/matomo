@@ -14,6 +14,7 @@ use Piwik\API\Request;
 use Piwik\Auth;
 use Piwik\AuthResult;
 use Piwik\Exception\NoPrivilegesException;
+use Piwik\Http\BadRequestException;
 use Piwik\Exception\NoWebsiteFoundException;
 use Piwik\IP;
 use Piwik\Nonce;
@@ -110,7 +111,8 @@ class TwoFactorAuthTest extends IntegrationTestCase
             $_GET['module'],
             $_GET['action'],
             $_GET['token_auth'],
-            $_GET['force_api_session']
+            $_GET['force_api_session'],
+            $_GET['disableNonce']
         );
         unset($_POST['authCode'], $_POST['disableNonce']);
         // the session is not reset between tests, so leftover fingerprints or setup secrets would leak
@@ -235,6 +237,21 @@ class TwoFactorAuthTest extends IntegrationTestCase
         } catch (NoWebsiteFoundException $e) {
             // outside a web request, redirectToIndex() swallows the redirect and ends with this exception
         }
+    }
+
+    public function testDisableTwoFactorAuthRejectsInvalidNonceBeforeAskingForThePassword()
+    {
+        $this->setCurrentUser($this->userWith2Fa);
+        $fingerprint = new SessionFingerprint();
+        $fingerprint->initialize($this->userWith2Fa, $this->userWith2Fa . '-token');
+        $fingerprint->setTwoFactorAuthenticationVerified($this->userWith2Fa);
+
+        $_GET['disableNonce'] = 'not-a-valid-nonce';
+
+        $this->expectException(BadRequestException::class);
+        $this->expectExceptionMessage('General_ExceptionSecurityCheckFailed');
+
+        StaticContainer::get(Controller::class)->disableTwoFactorAuth();
     }
 
     /**

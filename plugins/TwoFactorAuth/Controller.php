@@ -12,6 +12,7 @@ namespace Piwik\Plugins\TwoFactorAuth;
 use Piwik\Access;
 use Piwik\Common;
 use Piwik\Container\StaticContainer;
+use Piwik\Http\BadRequestException;
 use Piwik\Nonce;
 use Piwik\Piwik;
 use Piwik\Plugins\Login\PasswordVerifier;
@@ -155,19 +156,25 @@ class Controller extends \Piwik\Plugin\Controller
             throw new Exception('Two-factor authentication cannot be disabled as it is enforced');
         }
 
-        $nonce = Common::getRequestVar('disableNonce', '', 'string');
-        $params = array('module' => 'TwoFactorAuth', 'action' => 'disableTwoFactorAuth', 'disableNonce' => $nonce);
+        // The nonce is only consumed once 2FA is actually turned off, so it stays valid while the password and the
+        // auth code are being entered.
+        $nonce = Request::fromRequest()->getStringParameter('disableNonce', '');
+        if (!Nonce::verifyNonce(self::DISABLE_2FA_NONCE, $nonce)) {
+            throw new BadRequestException(Piwik::translate('General_ExceptionSecurityCheckFailed'));
+        }
+
+        $params = [
+            'module' => 'TwoFactorAuth',
+            'action' => 'disableTwoFactorAuth',
+            'disableNonce' => Nonce::getNonce(self::DISABLE_2FA_NONCE),
+        ];
 
         if (!$this->passwordVerify->requirePasswordVerifiedRecently($params)) {
             // redirected to confirm the password first
             return;
         }
 
-        // On top of the password, a valid 2FA code is required to disable 2FA. The nonce is only consumed once
-        // 2FA is actually turned off, so it stays valid while the auth code is being entered.
-        if (!Nonce::verifyNonce(self::DISABLE_2FA_NONCE, $nonce)) {
-            throw new Exception(Piwik::translate('General_ExceptionSecurityCheckFailed'));
-        }
+        // on top of the password, a valid 2FA code is required to disable 2FA
 
         $login = Piwik::getCurrentUserLogin();
         $authCode = Request::fromPost()->getStringParameter('authCode', '');
@@ -273,8 +280,9 @@ class Controller extends \Piwik\Plugin\Controller
         $secret = $session->secret;
         $session->setExpirationSeconds(60 * 15, 'secret');
 
-        $authCode = Common::getRequestVar('authCode', '', 'string');
-        $authCodeNonce = Common::getRequestVar('authCodeNonce', '', 'string');
+        $request = Request::fromRequest();
+        $authCode = $request->getStringParameter('authCode', '');
+        $authCodeNonce = $request->getStringParameter('authCodeNonce', '');
         $hasSubmittedForm = !empty($authCodeNonce) || !empty($authCode);
         $accessErrorString = '';
         $login = Piwik::getCurrentUserLogin();
@@ -352,7 +360,7 @@ class Controller extends \Piwik\Plugin\Controller
         $this->validator->checkVerified2FA();
         $this->validator->check2FaEnabled();
 
-        $regenerateNonce = Common::getRequestVar('regenerateNonce', '', 'string', $_POST);
+        $regenerateNonce = Request::fromPost()->getStringParameter('regenerateNonce', '');
         $postedValidNonce = !empty($regenerateNonce) && Nonce::verifyNonce(
             self::REGENERATE_CODES_2FA_NONCE,
             $regenerateNonce
