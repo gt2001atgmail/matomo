@@ -106,7 +106,6 @@ class API extends \Piwik\Plugin\API
         if (SettingsPiwik::isUniqueVisitorsEstimated($period)) {
             $columns[] = PluginsArchiver::UNIQUES_ESTIMATED_METRIC;
         }
-        $columns = array_values($columns);
         return $columns;
     }
 
