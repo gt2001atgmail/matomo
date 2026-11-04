@@ -63,6 +63,7 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         $this->assertSame($this->countExact('user_id', 1, 10), (int) $row['nb_users']);
         $this->assertNull($this->getStoredSketch('day', '2024-03-01'));
         $this->assertNull($this->getStoredSketch('month', '2024-03-01'));
+        $this->assertArrayNotHasKey('uniques_estimated', $row);
     }
 
     public function testDaysKeepTheExactCounts()
@@ -73,6 +74,7 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         $this->assertSame($this->countExact('user_id', 4, 4), (int) $row['nb_users']);
         $this->assertNotNull($this->getStoredSketch('day', '2024-03-04'));
         $this->assertNotNull($this->getStoredSketch('day', '2024-03-04', PluginsArchiver::USERS_SKETCH_RECORD));
+        $this->assertArrayNotHasKey('uniques_estimated', $row);
     }
 
     /**
@@ -94,6 +96,7 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         $this->assertEqualsWithDelta($visitors, $row['nb_uniq_visitors'], 2);
         $this->assertEqualsWithDelta($users, $row['nb_users'], 2);
         $this->assertLessThanOrEqual($row['nb_visits'], $row['nb_uniq_visitors']);
+        $this->assertSame(1, $row['uniques_estimated']);
     }
 
     public function getLongerPeriods(): array
@@ -173,6 +176,7 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         $this->assertSame($this->countExact('idvisitor', 1, 10), (int) $row['nb_uniq_visitors']);
         $this->assertSame($this->countExact('user_id', 1, 10), (int) $row['nb_users']);
         $this->assertNull($this->getStoredSketch('month', '2024-03-01'));
+        $this->assertSame(0, $row['uniques_estimated']);
     }
 
     public function testRangeWithoutAnEstimateHidesUniquesAndIsNotArchivedAgain()
@@ -195,6 +199,7 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         // range uniques are off, so the exact path stores 0, which is hidden rather than shown as a count
         $this->assertArrayNotHasKey('nb_uniq_visitors', $row);
         $this->assertArrayNotHasKey('nb_users', $row);
+        $this->assertSame(0, $row['uniques_estimated']);
     }
 
     public function testDamagedSketchFallsBackToTheExactCount()
@@ -210,6 +215,7 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         $this->assertSame(self::VISITS_PER_DAY * 7, (int) $week['nb_visits']);
         $this->assertSame($this->countExact('idvisitor', 4, 10), (int) $week['nb_uniq_visitors']);
         $this->assertNull($this->getStoredSketch('week', '2024-03-04'));
+        $this->assertSame(0, $week['uniques_estimated']);
     }
 
     public function testSegmentsAreEstimated()
@@ -241,6 +247,23 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         $this->assertGreaterThan(0, $row["nb_uniq_visitors$suffix"]);
         $this->assertEqualsWithDelta($this->countExact('idvisitor', 1, 10, $where), $row["nb_uniq_visitors$suffix"], 2);
         $this->assertEqualsWithDelta($this->countExact('user_id', 1, 10, $where), $row["nb_users$suffix"], 2);
+        $this->assertSame(1, $row["uniques_estimated$suffix"]);
+    }
+
+    public function testEstimateFlagComesWithTheRequestedUniquesOnly()
+    {
+        $columns = function (string $requested) {
+            $result = Request::processRequest('VisitsSummary.get', [
+                'idSite' => 1,
+                'period' => 'month',
+                'date' => '2024-03-01',
+                'columns' => $requested,
+            ]);
+            return $result->getFirstRow()->getColumns();
+        };
+
+        $this->assertSame(['nb_uniq_visitors', 'uniques_estimated'], array_keys($columns('nb_uniq_visitors')));
+        $this->assertSame(['nb_visits'], array_keys($columns('nb_visits')));
     }
 
     public function getSplitColumns(): array
@@ -284,6 +307,7 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         $after = $this->getVisitsSummary('month', '2024-03-01');
         $this->assertSame($before['nb_uniq_visitors'], $after['nb_uniq_visitors']);
         $this->assertSame($before['nb_users'], $after['nb_users']);
+        $this->assertSame(1, $after['uniques_estimated']);
     }
 
     public function testArchivesCoveringSeveralSitesAreNotEstimated()
@@ -305,6 +329,7 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         $this->assertSame(self::VISITS_PER_DAY * 10, (int) $row['nb_visits']);
         // as with the setting off, unique visitors across several sites are not processed
         $this->assertArrayNotHasKey('nb_uniq_visitors', $row);
+        $this->assertSame(0, $row['uniques_estimated']);
         $this->assertNull($this->getStoredSketch('day', '2024-03-01', PluginsArchiver::UNIQUE_VISITORS_SKETCH_RECORD, $idRollUp));
         $this->assertNull($this->getStoredSketch('month', '2024-03-01', PluginsArchiver::UNIQUE_VISITORS_SKETCH_RECORD, $idRollUp));
     }

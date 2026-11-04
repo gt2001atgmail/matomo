@@ -10,11 +10,11 @@ The Product Changelog at **[matomo.org/changelog](https://matomo.org/changelog)*
 * `Piwik\DataAccess\Model::isSimilarArchiveInProgress()` is deprecated and will be removed in Matomo 7; use `Piwik\DataAccess\Model::isArchiveAlreadyInProgress()` instead.
 
 ### New config.ini.php settings
-* `[General] enable_unique_visitors_estimate_site_totals` (default `0`) estimates each website's total unique visitors and users for weeks, months, years and ranges instead of counting them from the visit logs. Days stay exact. Weeks and months archived before it was enabled keep their exact counts, though labelled "(estimated)", until they're invalidated.
+* `[General] enable_unique_visitors_estimate_site_totals` (default `0`) estimates each website's total unique visitors and users for weeks, months, years and ranges instead of counting them from the visit logs. Days stay exact. Weeks and months archived before it was enabled keep their exact counts until they're invalidated; the API flags them with `uniques_estimated` = `0`, though the UI still labels them "(estimated)".
 * `[General] unique_visitors_estimate_precision` (default `14`, from `4` to `18`) sets the accuracy of that estimate.
 
 ### HTTP API
-* When `[General] enable_unique_visitors_estimate_site_totals` is on, `nb_uniq_visitors` and `nb_users` returned by `VisitsSummary.get`, `VisitFrequency.get` and `AIAgents.get` are estimates for weeks, months, years and ranges, including years and ranges where the exact count is disabled.
+* When `[General] enable_unique_visitors_estimate_site_totals` is on, `nb_uniq_visitors` and `nb_users` returned by `VisitsSummary.get`, `VisitFrequency.get` and `AIAgents.get` are estimates for weeks, months, years and ranges, including years and ranges where the exact count is disabled. Those periods also return `uniques_estimated` (`1` when estimated, `0` when counted exactly), suffixed like the other columns in `VisitFrequency.get` and `AIAgents.get`.
 
 ## Matomo 6.0.0
 

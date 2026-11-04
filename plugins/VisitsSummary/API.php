@@ -10,6 +10,7 @@
 namespace Piwik\Plugins\VisitsSummary;
 
 use Piwik\Archive;
+use Piwik\ArchiveProcessor\PluginsArchiver;
 use Piwik\DataTable;
 use Piwik\Metrics\Formatter;
 use Piwik\Piwik;
@@ -50,6 +51,10 @@ class API extends \Piwik\Plugin\API
         $archive = Archive::build($idSite, $period, $date, $segment);
 
         $requestedColumns = Piwik::getArrayFromApiParameter($columns);
+        $isEstimated = SettingsPiwik::isUniqueVisitorsEstimated($period);
+        if ($isEstimated && array_intersect(['nb_uniq_visitors', 'nb_users'], $requestedColumns)) {
+            $requestedColumns[] = PluginsArchiver::UNIQUES_ESTIMATED_METRIC;
+        }
 
         /** @var Get $report */
         $report = ReportsProvider::factory('VisitsSummary', 'get');
@@ -57,12 +62,18 @@ class API extends \Piwik\Plugin\API
 
         $dataTable = $archive->getDataTableFromNumeric($columns);
 
-        if (SettingsPiwik::isUniqueVisitorsEstimated($period)) {
-            // no unique visitors for a period with visits means its days have no sketches to estimate from (eg
-            // they were archived before the estimate was enabled), so leave them out rather than show 0
+        if ($isEstimated) {
             $dataTable->filter(function (DataTable $table) {
                 $row = $table->getFirstRow();
-                if ($row && $row->getColumn('nb_visits') && !$row->getColumn('nb_uniq_visitors')) {
+                if (!$row) {
+                    return;
+                }
+                // archives built before the flag existed have none, and were counted exactly
+                $row->setColumn(PluginsArchiver::UNIQUES_ESTIMATED_METRIC, (int) !empty($row->getColumn(PluginsArchiver::UNIQUES_ESTIMATED_METRIC)));
+
+                // no unique visitors for a period with visits means its days have no sketches to estimate from (eg
+                // they were archived before the estimate was enabled), so leave them out rather than show 0
+                if ($row->getColumn('nb_visits') && !$row->getColumn('nb_uniq_visitors')) {
                     $row->deleteColumn('nb_uniq_visitors');
                     $row->deleteColumn('nb_users');
                 }
@@ -91,6 +102,9 @@ class API extends \Piwik\Plugin\API
         ];
         if (SettingsPiwik::isUniqueVisitorsTotalAvailable($period)) {
             $columns = array_merge(['nb_uniq_visitors', 'nb_users'], $columns);
+        }
+        if (SettingsPiwik::isUniqueVisitorsEstimated($period)) {
+            $columns[] = PluginsArchiver::UNIQUES_ESTIMATED_METRIC;
         }
         $columns = array_values($columns);
         return $columns;
