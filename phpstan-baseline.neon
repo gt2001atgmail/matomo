@@ -3792,7 +3792,6 @@ parameters:
 			count: 1
 			path: plugins/VisitTime/RecordBuilders/Base.php
 
-
 		-
 			message: '#^Call to Piwik\\Plugin\\Report\:\:init\(\) on a separate line has no effect\.$#'
 			identifier: staticMethod.resultUnused

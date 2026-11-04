@@ -386,8 +386,12 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
      */
     public function testEstimatedColumnsAreLabelledOnLongerPeriodsOnly(string $module, string $suffix)
     {
-        $labels = function (string $period) use ($module, $suffix) {
-            $metadata = Request::processRequest('API.getReportMetadata', ['idSite' => 1, 'period' => $period, 'date' => '2024-03-01']);
+        $labels = function (?string $period) use ($module, $suffix) {
+            $params = ['idSite' => 1, 'date' => '2024-03-01'];
+            if ($period !== null) {
+                $params['period'] = $period;
+            }
+            $metadata = Request::processRequest('API.getReportMetadata', $params);
             foreach ($metadata as $report) {
                 if ($report['module'] === $module && $report['action'] === 'get') {
                     return [$report['metrics']["nb_uniq_visitors$suffix"], $report['metrics']["nb_users$suffix"]];
@@ -398,7 +402,7 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         };
 
         // tests don't load translations, so the labels are the translation keys
-        foreach ($labels('day') as $label) {
+        foreach (array_merge($labels('day'), $labels(null)) as $label) {
             $this->assertStringNotContainsString('Estimated', $label);
         }
 
