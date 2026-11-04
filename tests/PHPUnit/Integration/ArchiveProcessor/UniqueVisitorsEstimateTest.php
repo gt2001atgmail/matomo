@@ -266,6 +266,53 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         $this->assertSame(['nb_visits'], array_keys($columns('nb_visits')));
     }
 
+    public function testUsersAreKeptWhenRequestedWithoutUniqueVisitors()
+    {
+        $columns = function (string $method, string $requested) {
+            $result = Request::processRequest($method, [
+                'idSite' => 1,
+                'period' => 'month',
+                'date' => '2024-03-01',
+                'columns' => $requested,
+            ]);
+            return $result->getFirstRow()->getColumns();
+        };
+
+        $this->assertArrayHasKey('nb_users', $columns('VisitsSummary.get', 'nb_visits,nb_users'));
+        $this->assertArrayHasKey('nb_users', $columns('API.get', 'nb_visits,nb_users'));
+        $this->assertArrayHasKey('nb_users_returning', $columns('VisitFrequency.get', 'nb_visits_returning,nb_users_returning'));
+    }
+
+    public function testSingleUniquesMetricsAreEstimatedOnYears()
+    {
+        $visitors = Request::processRequest('VisitsSummary.getUniqueVisitors', ['idSite' => 1, 'period' => 'year', 'date' => '2024-03-01']);
+        $users = Request::processRequest('VisitsSummary.getUsers', ['idSite' => 1, 'period' => 'year', 'date' => '2024-03-01']);
+
+        $this->assertSame(['nb_uniq_visitors'], array_keys($visitors->getFirstRow()->getColumns()));
+        $this->assertEqualsWithDelta($this->countExact('idvisitor', 1, 10), $visitors->getFirstRow()->getColumn('nb_uniq_visitors'), 2);
+        $this->assertSame(['nb_users'], array_keys($users->getFirstRow()->getColumns()));
+        $this->assertEqualsWithDelta($this->countExact('user_id', 1, 10), $users->getFirstRow()->getColumn('nb_users'), 2);
+    }
+
+    public function testYearWithoutAnEstimateHasNoUniquesAnywhere()
+    {
+        $this->setGeneralConfig('enable_unique_visitors_estimate_site_totals', 0);
+        $this->getVisitsSummary('day', '2024-03-01');
+        $this->setGeneralConfig('enable_unique_visitors_estimate_site_totals', 1);
+
+        $visitors = Request::processRequest('VisitsSummary.getUniqueVisitors', ['idSite' => 1, 'period' => 'year', 'date' => '2024-03-01']);
+        $users = Request::processRequest('VisitsSummary.getUsers', ['idSite' => 1, 'period' => 'year', 'date' => '2024-03-01']);
+
+        $this->assertFalse($visitors->getFirstRow() ? $visitors->getFirstRow()->getColumn('nb_uniq_visitors') : false);
+        $this->assertFalse($users->getFirstRow() ? $users->getFirstRow()->getColumn('nb_users') : false);
+        $this->assertStringNotContainsString('VisitsSummary_NbUniqueVisitorsEstimated', $this->getSparklines('year', '2024-03-01'));
+    }
+
+    public function testSparklinesShowTheEstimateOnYears()
+    {
+        $this->assertStringContainsString('VisitsSummary_NbUniqueVisitorsEstimated', $this->getSparklines('year', '2024-03-01'));
+    }
+
     public function getSplitColumns(): array
     {
         return [
@@ -408,6 +455,19 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         }
 
         $this->assertStringContainsString('"label":"VisitsSummary_ColumnNbUniqVisitorsEstimated"', html_entity_decode($html, ENT_QUOTES));
+    }
+
+    private function getSparklines(string $period, string $date): string
+    {
+        [$get, $request] = [$_GET, $_REQUEST];
+        $_GET = $_REQUEST = ['idSite' => 1, 'period' => $period, 'date' => $date];
+        try {
+            $html = FrontController::getInstance()->fetchDispatch('VisitsSummary', 'getSparklines');
+        } finally {
+            [$_GET, $_REQUEST] = [$get, $request];
+        }
+
+        return html_entity_decode($html, ENT_QUOTES);
     }
 
     private static function trackVisits(): void
