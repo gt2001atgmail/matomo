@@ -17,6 +17,7 @@ use Piwik\Piwik;
 use Piwik\Plugins\Login\PasswordVerifier;
 use Piwik\Plugins\Login\WhatsNewProvider;
 use Piwik\Plugins\TwoFactorAuth\Dao\RecoveryCodeDao;
+use Piwik\Request;
 use Piwik\Session\SessionFingerprint;
 use Piwik\Session\SessionNamespace;
 use Piwik\Url;
@@ -98,9 +99,7 @@ class Controller extends \Piwik\Plugin\Controller
             if ($nonce && $messageNoAccess === "" && $form->validate()) {
                 $authCode = $form->getSubmitValue('form_authcode');
                 if ($authCode && is_string($authCode)) {
-                    $authCode = str_replace('-', '', $authCode);
-                    $authCode = strtoupper($authCode); // recovery codes are stored upper case, app codes are only numbers
-                    $authCode = trim($authCode);
+                    $authCode = $this->normalizeAuthCode($authCode);
                 }
 
                 if ($this->twoFa->validateAuthCode(Piwik::getCurrentUserLogin(), $authCode)) {
@@ -171,13 +170,11 @@ class Controller extends \Piwik\Plugin\Controller
         }
 
         $login = Piwik::getCurrentUserLogin();
-        $authCode = Common::getRequestVar('authCode', '', 'string');
+        $authCode = Request::fromPost()->getStringParameter('authCode', '');
         $accessErrorString = null;
 
         if ($authCode !== '') {
-            $authCode = str_replace('-', '', $authCode);
-            $authCode = strtoupper($authCode); // recovery codes are stored upper case, app codes are only numbers
-            $authCode = trim($authCode);
+            $authCode = $this->normalizeAuthCode($authCode);
 
             if ($this->twoFa->validateAuthCode($login, $authCode)) {
                 Nonce::discardNonce(self::DISABLE_2FA_NONCE);
@@ -204,10 +201,20 @@ class Controller extends \Piwik\Plugin\Controller
 
         $view = new View('@TwoFactorAuth/disableTwoFactorAuth');
         $this->setBasicVariablesView($view);
+        $view->whatsNewChanges = $this->getWhatsNewChanges();
         $view->AccessErrorString = $accessErrorString;
-        $view->disableNonce = $nonce;
+        // re-requesting the verified nonce extends its lifetime for the code entry
+        $view->disableNonce = Nonce::getNonce(self::DISABLE_2FA_NONCE);
 
         return $view->render();
+    }
+
+    private function normalizeAuthCode(string $authCode): string
+    {
+        $authCode = str_replace('-', '', $authCode);
+        $authCode = strtoupper($authCode); // recovery codes are stored upper case, app codes are only numbers
+
+        return trim($authCode);
     }
 
     private function make2faSession()

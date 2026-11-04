@@ -13,13 +13,18 @@ use Piwik\Access;
 use Piwik\API\Request;
 use Piwik\Auth;
 use Piwik\AuthResult;
+use Piwik\Exception\NoPrivilegesException;
+use Piwik\Exception\NoWebsiteFoundException;
+use Piwik\IP;
 use Piwik\Nonce;
+use Piwik\Piwik;
 use Piwik\Session\SessionFingerprint;
 use Piwik\Session\SessionNamespace;
 use Piwik\Container\StaticContainer;
 use Piwik\Plugins\Login\Auth as LoginAuth;
 use Piwik\Plugins\Login\PasswordVerifier;
 use Piwik\Plugins\Login\Security\BruteForceDetection;
+use Piwik\Plugins\Login\SystemSettings as LoginSystemSettings;
 use Piwik\Plugins\TwoFactorAuth\Dao\RecoveryCodeDao;
 use Piwik\Plugins\TwoFactorAuth\Dao\TwoFaSecretRandomGenerator;
 use Piwik\Plugins\TwoFactorAuth\SystemSettings;
@@ -150,13 +155,43 @@ class TwoFactorAuthTest extends IntegrationTestCase
         $_POST['disableNonce'] = $nonce;
         $_POST['authCode'] = $this->generateValidAuthCode($this->user2faSecret);
 
-        try {
-            StaticContainer::get(Controller::class)->disableTwoFactorAuth();
-        } catch (\Exception $e) {
-            // the redirect after disabling becomes an exception in CLI mode
-        }
+        $this->disableTwoFactorAuthExpectingRedirect();
 
         $this->assertFalse(TwoFactorAuthentication::isUserUsingTwoFactorAuthentication($this->userWith2Fa));
+    }
+
+    public function testDisableTwoFactorAuthAcceptsValidAuthCodeAfterAnInvalidOneWithTheSameNonce()
+    {
+        $nonce = $this->setUpVerifiedDisableFlow($this->userWith2Fa);
+        $_POST['disableNonce'] = $nonce;
+        $_POST['authCode'] = '000000';
+
+        StaticContainer::get(Controller::class)->disableTwoFactorAuth();
+        $this->assertTrue(TwoFactorAuthentication::isUserUsingTwoFactorAuthentication($this->userWith2Fa));
+
+        $_POST['authCode'] = $this->generateValidAuthCode($this->user2faSecret);
+
+        $this->disableTwoFactorAuthExpectingRedirect();
+
+        $this->assertFalse(TwoFactorAuthentication::isUserUsingTwoFactorAuthentication($this->userWith2Fa));
+    }
+
+    public function testDisableTwoFactorAuthIsRefusedWhenIpIsBlockedByBruteForceDetection()
+    {
+        $this->setUpVerifiedDisableFlow($this->userWith2Fa);
+
+        $ip = IP::getIpFromHeader();
+        $attempts = (new LoginSystemSettings())->maxFailedLoginsPerMinutes->getValue() + 1;
+        for ($i = 0; $i < $attempts; $i++) {
+            $this->bruteForceDetection->addFailedAttempt($ip);
+        }
+        $this->assertFalse($this->bruteForceDetection->isAllowedToLogin($ip));
+
+        $this->expectException(NoPrivilegesException::class);
+        $this->expectExceptionMessage('Login_LoginNotAllowedBecauseBlocked');
+
+        // dispatching the controller action posts this event before running it
+        Piwik::postEvent('Controller.TwoFactorAuth.disableTwoFactorAuth');
     }
 
     public function testDisableTwoFactorAuthDisables2FaWhenValidRecoveryCodeProvided()
@@ -167,11 +202,7 @@ class TwoFactorAuthTest extends IntegrationTestCase
         $_POST['disableNonce'] = $nonce;
         $_POST['authCode'] = $recoveryCode;
 
-        try {
-            StaticContainer::get(Controller::class)->disableTwoFactorAuth();
-        } catch (\Exception $e) {
-            // the redirect after disabling becomes an exception in CLI mode
-        }
+        $this->disableTwoFactorAuthExpectingRedirect();
 
         $this->assertFalse(TwoFactorAuthentication::isUserUsingTwoFactorAuthentication($this->userWith2Fa));
     }
@@ -191,6 +222,19 @@ class TwoFactorAuthTest extends IntegrationTestCase
 
         // 2fa must remain enabled when the nonce is invalid
         $this->assertTrue(TwoFactorAuthentication::isUserUsingTwoFactorAuthentication($this->userWith2Fa));
+    }
+
+    private function disableTwoFactorAuthExpectingRedirect(): void
+    {
+        // the test users are super users, so the notification email can look up the current user
+        Access::getInstance()->setSuperUserAccess(true);
+
+        try {
+            StaticContainer::get(Controller::class)->disableTwoFactorAuth();
+            $this->fail('Expected the action to end with a redirect');
+        } catch (NoWebsiteFoundException $e) {
+            // outside a web request, redirectToIndex() swallows the redirect and ends with this exception
+        }
     }
 
     /**
