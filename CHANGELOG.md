@@ -10,7 +10,7 @@ The Product Changelog at **[matomo.org/changelog](https://matomo.org/changelog)*
 * `Piwik\DataAccess\Model::isSimilarArchiveInProgress()` is deprecated and will be removed in Matomo 7; use `Piwik\DataAccess\Model::isArchiveAlreadyInProgress()` instead.
 
 ### New config.ini.php settings
-* `[General] enable_unique_visitors_estimate_site_totals` (default `0`) estimates each website's total unique visitors and users for weeks, months, years and ranges instead of counting them from the visit logs. Days stay exact.
+* `[General] enable_unique_visitors_estimate_site_totals` (default `0`) estimates each website's total unique visitors and users for weeks, months, years and ranges instead of counting them from the visit logs. Days stay exact. Weeks and months archived before it was enabled keep their exact counts, though labelled "(estimated)", until they're invalidated.
 * `[General] unique_visitors_estimate_precision` (default `14`, from `4` to `18`) sets the accuracy of that estimate.
 
 ### HTTP API
