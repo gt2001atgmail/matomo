@@ -366,7 +366,28 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
             'all visitors' => ['VisitsSummary', ''],
             'new visitors' => ['VisitFrequency', '_new'],
             'human visitors' => ['AIAgents', '_human'],
+            'main metrics, all visitors' => ['API', ''],
+            'main metrics, returning visitors' => ['API', '_returning'],
+            'main metrics, AI agents' => ['API', '_ai_agent'],
         ];
+    }
+
+    public function testMainMetricsKeepTheEstimateOnYears()
+    {
+        $report = Request::processRequest('API.getProcessedReport', [
+            'idSite' => 1,
+            'period' => 'year',
+            'date' => '2024-03-01',
+            'apiModule' => 'API',
+            'apiAction' => 'get',
+            'format_metrics' => 0,
+        ]);
+        $row = $report['reportData']->getFirstRow()->getColumns();
+
+        $this->assertSame('VisitsSummary_ColumnNbUniqVisitorsEstimated', $report['metadata']['metrics']['nb_uniq_visitors']);
+        $this->assertSame('VisitFrequency_ColumnUniqueReturningVisitorsEstimated', $report['metadata']['metrics']['nb_uniq_visitors_returning']);
+        $this->assertEqualsWithDelta($this->countExact('idvisitor', 1, 10), $row['nb_uniq_visitors'], 2);
+        $this->assertEqualsWithDelta($this->countExact('user_id', 1, 10), $row['nb_users'], 2);
     }
 
     public function testEvolutionGraphLabelsTheEstimate()
