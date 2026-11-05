@@ -141,6 +141,23 @@ class UniqueVisitorsEstimateTest extends IntegrationTestCase
         $this->assertNull($this->getStoredSketch('week', '2024-03-04', PluginsArchiver::USERS_SKETCH_RECORD));
     }
 
+    public function testUsersDifferingInCaseOrAccentsAreCountedOnceAcrossDays()
+    {
+        // two users, written differently from visit to visit and day to day
+        Db::query(
+            'UPDATE ' . Common::prefixTable('log_visit') . ' SET user_id = ELT((DAY(visit_last_action_time) + HOUR(visit_last_action_time)) % 6 + 1, ?, ?, ?, ?, ?, ?)'
+            . ' WHERE user_id IS NOT NULL',
+            ['Alice', 'alice', 'ALICE', 'José', 'Jose', 'JOSÉ']
+        );
+        // the exact count follows the column's case and accent insensitive collation
+        $this->assertSame(2, $this->countExact('user_id', 4, 10));
+
+        $week = $this->getVisitsSummary('week', '2024-03-04');
+
+        $this->assertSame(1, $week['uniques_estimated']);
+        $this->assertSame(2, (int) $week['nb_users']);
+    }
+
     /**
      * @dataProvider getPrecisionSettings
      */
